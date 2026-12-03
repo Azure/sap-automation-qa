@@ -596,7 +596,9 @@ class FileSystemCollector(Collector):
                     disk_name = source.split("/")[-1] if "/" in source else source
 
                     for disk_data in azure_disk_data:
-                        if disk_data.get("name", "").endswith(disk_name):
+                        if disk_data.get("name") in fs.get("azure_disk_names", []) or disk_data.get(
+                            "name", ""
+                        ).endswith(disk_name):
                             max_mbps = disk_data.get("mbps", 0)
                             max_iops = disk_data.get("iops", 0)
                             azure_disk_names = [disk_data.get("name", "")]
@@ -992,6 +994,21 @@ class FileSystemCollector(Collector):
                 afs_storage_data=afs_storage_data,
                 vg_to_disk_names=vg_to_disk_names,
             )
+
+            lun_to_disk_name = {
+                str(disk["lun"]): disk["name"]
+                for disk in imds_metadata
+                if disk.get("lun") is not None and disk.get("name")
+            }
+            for filesystem in filesystems:
+                source = filesystem["source"]
+                if filesystem.get("vg") or not source.startswith(("/dev/sd", "/dev/nvme")):
+                    continue
+                lun = device_lun_map.get(source.rsplit("/", 1)[-1])
+                disk_name = lun_to_disk_name.get(str(lun))
+                if disk_name:
+                    filesystem["azure_disk_names"] = [disk_name]
+                    filesystem["disk_count"] = 1
 
             formatted_filesystem_info = self.gather_all_filesystem_info(
                 context=context,

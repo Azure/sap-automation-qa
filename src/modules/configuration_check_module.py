@@ -859,6 +859,30 @@ class ConfigurationCheckModule(SapAutomationQA):
         :return: Validation result dictionary
         :rtype: Dict[str, Any]
         """
+        if (
+            check.id in ("DB-HANA-0034", "DB-HANA-0036")
+            and check.collector_type == "azure"
+            and str(collected_data).strip() in ("", "0")
+        ):
+            resolved = AzureDataParser(parent=self)._resolve_mount_disks(check, self.context)
+            filesystem = resolved[1] if resolved is not None else {}
+            vg_name = filesystem.get("vg")
+            volume_group = self.context.get("lvm_groups", {}).get(vg_name, {})
+            if vg_name and volume_group.get("disks") == 1 and str(collected_data).strip() == "0":
+                return {
+                    "status": TestStatus.SKIPPED.value,
+                    "details": "Single-disk LVM; striping not applicable.",
+                }
+            if (
+                not vg_name
+                and filesystem.get("source", "").startswith(("/dev/sd", "/dev/nvme"))
+                and filesystem.get("disk_count") == 1
+            ):
+                return {
+                    "status": TestStatus.SKIPPED.value,
+                    "details": "Single direct disk; striping not applicable.",
+                }
+
         validator = self._validator_registry.get(check.validator_type)
         if validator:
             return validator(check, collected_data)

@@ -689,6 +689,106 @@ class TestValidateResult:
 class TestExecuteCheck:
     """Test suite for execute_check method"""
 
+    @pytest.mark.parametrize(
+        "check_id,mount_point,expected",
+        [
+            ("DB-HANA-0034", "/hana/data", "256.00k"),
+            ("DB-HANA-0036", "/hana/log", "64.00k"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "pv_count,vg_name,stripe_size,status",
+        [
+            (1, "hanavg", "0 ", TestStatus.SKIPPED),
+            (2, "hanavg", "0", TestStatus.ERROR),
+            (None, "hanavg", "0", TestStatus.ERROR),
+            (0, "hanavg", "0", TestStatus.ERROR),
+            (1, "", "0", TestStatus.ERROR),
+            (1, "hanavg", "32.00k", TestStatus.ERROR),
+        ],
+    )
+    def test_hana_single_disk_stripe_checks(
+        self, config_module, check_id, mount_point, expected, pv_count, vg_name, stripe_size, status
+    ):
+        """Skip only confirmed single-PV LVM mounts with no stripe size."""
+        hana_checks = (
+            Path(__file__).parents[2] / "src/roles/configuration_checks/tasks/files/hana.yml"
+        )
+        config_module.load_checks(hana_checks.read_text(encoding="utf-8"))
+        check = next(check for check in config_module.checks if check.id == check_id)
+        config_module.set_context(
+            {
+                "os_type": "SLES_SAP",
+                "os_version": "15.4",
+                "hardware_type": "VM",
+                "hana_data_storage_type": ["Premium_LRS"],
+                "hana_log_storage_type": ["Premium_LRS"],
+                "role": "DB",
+                "database_type": "HANA",
+                "database_sid": "S60",
+                "filesystems": [
+                    {
+                        "target": f"{mount_point}/S60",
+                        "vg": vg_name,
+                        "stripe_size": stripe_size,
+                        "disk_count": 1,
+                    }
+                ],
+                "lvm_groups": {"hanavg": {"disks": pv_count}},
+            }
+        )
+
+        result = config_module.execute_check(check)
+
+        assert result.status == status.value
+        assert result.actual_value == stripe_size
+        assert result.expected_value == expected
+        if status == TestStatus.SKIPPED:
+            assert result.details == "Single-disk LVM; striping not applicable."
+
+    @pytest.mark.parametrize("check_id", ["DB-HANA-0034", "DB-HANA-0036"])
+    @pytest.mark.parametrize(
+        "disk_count,stripe_size,status",
+        [
+            (1, "", TestStatus.SKIPPED),
+            (1, "0", TestStatus.SKIPPED),
+            (0, "", TestStatus.ERROR),
+            (2, "", TestStatus.ERROR),
+            (1, "32.00k", TestStatus.ERROR),
+        ],
+    )
+    def test_direct_disk_stripe_checks(
+        self, config_module, sample_check, check_id, disk_count, stripe_size, status
+    ):
+        """Only confirmed single direct disks may skip stripe-size validation."""
+        sample_check.id = check_id
+        sample_check.collector_type = "azure"
+        sample_check.severity = TestSeverity.HIGH
+        sample_check.collector_args = {
+            "resource_type": "disks",
+            "property": "stripe_size",
+            "mount_point": "/hana/data",
+        }
+        config_module.set_context(
+            {
+                "filesystems": [
+                    {
+                        "target": "/hana/data",
+                        "source": "/dev/sdc",
+                        "vg": "",
+                        "disk_count": disk_count,
+                        "stripe_size": stripe_size,
+                    }
+                ]
+            }
+        )
+
+        result = config_module.execute_check(sample_check)
+
+        assert result.status == status.value
+        if status == TestStatus.SKIPPED:
+            assert result.details == "Single direct disk; striping not applicable."
+
     def test_execute_check_success(self, config_module, sample_check, monkeypatch):
         """Test successful check execution"""
         config_module.set_context({"hostname": "testhost"})

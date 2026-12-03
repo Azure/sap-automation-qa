@@ -27,6 +27,10 @@ The configuration checks are organized into logical groups that can be executed 
    - **SAP HANA**: Checks memory allocation, system replication parameters, and Pacemaker cluster configurations (resource agents, fencing, constraints).
    - **IBM DB2**: Verifies hardware requirements, system language, and OS tuning parameters.
 
+   HANA stripe-size checks distinguish confirmed single-disk storage from
+   multi-disk or unknown layouts. See [SAP HANA stripe-size validation](#sap-hana-stripe-size-validation)
+   for the skip conditions and direct-disk correlation behavior.
+
 3. **Central Services**
    - Validates the configuration of ASCS (ABAP SAP Central Services) and ERS (Enqueue Replication Server) instances.
    - Checks for virtual hostname configuration, file system mount options, and service startup ordering.
@@ -114,6 +118,56 @@ The supported selectors come from `src/vars/input-api.yaml` and are validated be
 | `ApplicationInstances` | Application server and PAS hosts |
 | `WebDispatcherInstances` | Web dispatcher hosts plus the shared application-server execution path used by the current playbook |
 | `ObserverInstances` | Reserved canonical selector in the catalog; the current playbook does not branch observer-only checks yet |
+
+## SAP HANA stripe-size validation
+
+The following checks retain their existing expected stripe sizes:
+
+| Check | Mount point | Expected stripe size |
+|-------|-------------|----------------------|
+| `DB-HANA-0034` | `/hana/data` | `256.00k` |
+| `DB-HANA-0036` | `/hana/log` | `64.00k` |
+
+For these Azure-backed checks, striping is considered not applicable only in
+the following cases:
+
+| Storage layout | Collected stripe size | Result |
+|----------------|-----------------------|--------|
+| LVM volume group with exactly one physical volume | `0` (surrounding whitespace ignored) | `SKIPPED`: `Single-disk LVM; striping not applicable.` |
+| Confirmed single direct disk without LVM, using a `/dev/sd*` or `/dev/nvme*` source | Empty or `0` (surrounding whitespace ignored) | `SKIPPED`: `Single direct disk; striping not applicable.` |
+| Multi-disk storage or unknown disk count | Any value | Existing stripe-size validation remains active |
+| Single disk with a nonzero stripe size | Any nonzero value | Existing stripe-size validation remains active |
+
+An empty stripe size on LVM does not qualify for the single-physical-volume
+exception. A skip is not a pass and does not change the expected stripe size.
+
+### Direct-disk correlation
+
+For non-LVM SCSI and NVMe device sources, the filesystem collector correlates
+the Linux device name to a LUN using `device_lun_map`, then resolves the LUN to
+an Azure disk name using instance metadata (IMDS). A successful mapping records
+the Azure disk name and a disk count of one. This enables HANA storage-type
+classification and disk-property collection even when Azure resource names do
+not resemble Linux device names.
+
+Without a matching device-to-LUN and IMDS entry, this mapping does not establish
+a single-disk count, so it does not enable the direct-disk stripe-check exception.
+
+The filesystem report also uses correlated disk names to look up disk count,
+provisioned IOPS, and throughput. Its existing device-name suffix matching is
+still active: an earlier suffix match can select an unrelated disk even when an
+exact LUN-derived mapping exists. This report-matching limitation remains
+unresolved; exact mappings need to take priority over suffix matching.
+
+### Regression coverage
+
+- [Filesystem collector tests](../tests/module_utils/filesystem_collector_test.py)
+  cover SCSI and NVMe direct disks with and without LUN mappings, including
+  storage classification, reported disk count, IOPS, and throughput.
+- [Configuration-check tests](../tests/modules/configuration_check_module_test.py)
+  cover both stripe-check IDs, single- and multi-disk layouts, unknown counts,
+  whitespace around zero, empty direct-disk stripe sizes, and invalid nonzero
+  stripe sizes.
 
 ## SAP HANA Premium SSD v2 IOPS validation
 
