@@ -127,7 +127,6 @@ checks:
     severity:                         *high
     workload:                         *sap
     applicability:
-      os_type:                        *os_type
       os_version:                     *all_versions
       hardware_type:                  *all_hardware
       storage_type:                   *all_storage

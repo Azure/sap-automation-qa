@@ -11,8 +11,11 @@ mocks necessary Python modules and commands, and verifies the execution of the t
 
 import os
 import shutil
+import sys
 from pathlib import Path
+import ansible_runner
 import pytest
+import yaml
 from tests.roles.ha_scs.roles_testing_base_scs import RolesTestingBaseSCS
 
 
@@ -20,6 +23,95 @@ class TestASCSNodeCrash(RolesTestingBaseSCS):
     """
     Test class for ASCS node crash tasks.
     """
+
+    @pytest.mark.parametrize("os_family", ["SUSE", "RedHat"])
+    @pytest.mark.parametrize("ensa_version", [1, 2])
+    def test_ensa_detection_selects_validation(
+        self, tmp_path: Path, os_family: str, ensa_version: int
+    ) -> None:
+        """Run only the real ENSA probe and validation branches, never the crash tasks.
+
+        :param tmp_path: Isolated Ansible project and executable directory.
+        :param os_family: Supported target operating system family.
+        :param ensa_version: ENSA version simulated by the process probe.
+        """
+        role_path = Path(__file__).parents[3] / "src/roles/ha_scs/tasks/ascs-node-crash.yml"
+        role_tasks = yaml.safe_load(role_path.read_text(encoding="utf-8"))
+        execution_tasks = next(task["block"] for task in role_tasks if "block" in task)
+        probe = next(task for task in execution_tasks if task.get("register") == "ensa2_check")
+        validation_block = next(
+            task["block"]
+            for task in execution_tasks
+            if task.get("when") == "ansible_hostname == cluster_status_pre.ers_node"
+        )
+        validations = [
+            task
+            for task in validation_block
+            if task.get("register")
+            in ("cluster_status_test_execution_ensa1", "cluster_status_test_execution_ensa2")
+        ]
+        bin_path = tmp_path / "bin"
+        bin_path.mkdir()
+        pgrep = bin_path / "pgrep"
+        pgrep.write_text(
+            "#!/bin/sh\n" + ("printf '12345\\n'\nexit 0\n" if ensa_version == 2 else "exit 1\n"),
+            encoding="utf-8",
+        )
+        pgrep.chmod(0o755)
+        library = tmp_path / "project/library"
+        library.mkdir(parents=True)
+        (library / "get_cluster_status_scs.py").write_text(
+            "from ansible.module_utils.basic import AnsibleModule\n"
+            "module = AnsibleModule(argument_spec={'sap_sid': {'type': 'str'}})\n"
+            "module.exit_json(changed=False, ascs_node='scs02', ers_node='scs01')\n",
+            encoding="utf-8",
+        )
+        result = ansible_runner.run(
+            private_data_dir=str(tmp_path),
+            playbook=[
+                {
+                    "name": "Validate ENSA detection without crashing nodes",
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "environment": {"PATH": f"{bin_path}:{os.environ['PATH']}"},
+                    "vars": {
+                        "ansible_connection": "local",
+                        "ansible_python_interpreter": sys.executable,
+                        "ansible_os_family": os_family,
+                        "item": {"name": "ENSA detection"},
+                        "sap_sid": "TST",
+                        "cluster_status_pre": {"ascs_node": "scs01", "ers_node": "scs02"},
+                        "default_retries": 1,
+                        "default_delay": 0,
+                    },
+                    "tasks": [probe, *validations],
+                }
+            ],
+            quiet=True,
+        )
+        assert result.rc == 0, result.stdout.read()
+        assert not result.stats.get("failures")
+        successful = {
+            event["event_data"]["task"]: event["event_data"]["res"]
+            for event in result.events
+            if event["event"] == "runner_on_ok"
+        }
+        probe_result = next(
+            output for name, output in successful.items() if "Check for ENSA version" in name
+        )
+        assert probe_result["rc"] == (0 if ensa_version == 2 else 1)
+        assert probe_result["stdout"] == ("12345" if ensa_version == 2 else "")
+        assert probe_result["invocation"]["module_args"]["_uses_shell"] is False
+        executed_validations = [
+            (name, output)
+            for name, output in successful.items()
+            if "Validate SCS cluster status" in name
+        ]
+        assert len(executed_validations) == 1
+        name, output = executed_validations[0]
+        assert name.endswith(f"ENSA{ensa_version}")
+        assert output["ascs_node"] == "scs02"
+        assert output["ers_node"] == "scs01"
 
     @pytest.fixture
     def ascs_node_crash_tasks(self):
