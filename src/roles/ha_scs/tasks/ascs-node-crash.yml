@@ -26,13 +26,14 @@
   tags:                                 [test-execution]
   block:
     - name:                             "Test Execution: {{ item.name | default('') }} - Check for ENSA version"
-      ansible.builtin.shell:            pgrep -f enq.sap{{ sap_sid | upper }}
+      ansible.builtin.command:          pgrep -f '[e]nq.sap{{ sap_sid | upper }}'
       register:                         ensa2_check
       changed_when:                     false
       failed_when:                      false
 
     - name:                             "Test Execution: {{ item.name | default('') }} - Show ENSA version"
-      ansible.builtin.debug:            msg="ENSA2 Process ID={{ ensa2_check.stdout }}"
+      ansible.builtin.debug:
+        msg:                           "ENSA2 Process ID={{ ensa2_check.stdout }}"
       changed_when:                     false
       failed_when:                      false
 
