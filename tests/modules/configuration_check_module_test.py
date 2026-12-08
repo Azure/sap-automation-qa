@@ -894,6 +894,9 @@ class TestExecuteCheck:
         "publisher,guest_os,database,status,actual",
         [
             ("", "SLES_SAP", "HANA", "PASSED", "SUSE"),
+            ("", "SLES", "HANA", "PASSED", "SUSE"),
+            ("", "SUSE", "HANA", "PASSED", "SUSE"),
+            ("", "RHEL", "HANA", "PASSED", "REDHAT"),
             (" \r\n", "REDHAT", "HANA", "PASSED", "REDHAT"),
             ("", "OracleLinux", "Oracle", "PASSED", "ORACLELINUX"),
             ("", "Windows", "SQLSERVER", "PASSED", "MICROSOFTWINDOWSSERVER"),
@@ -950,20 +953,49 @@ class TestExecuteCheck:
         assert report["expected_value"] == "MICROSOFTWINDOWSSERVER"
         assert "using guest OS facts" in report["details"]
 
-    @pytest.mark.parametrize("guest_os", [None, "", "Rocky", "AlmaLinux"])
+    @pytest.mark.parametrize("guest_os", [None, "", " \r\n", "Rocky", "AlmaLinux"])
     def test_osdb_fallback_missing_or_unrecognized_guest_fails(
-        self, config_module, sample_check, sap_support_checks, guest_os
+        self, config_module, sap_support_checks, guest_os
     ):
         """Unavailable or unrecognized guest evidence cannot establish OS support."""
         config_module.set_context({**config_module.context, "os_type": guest_os})
-        sample_check.validator_type = "check_support"
-        sample_check.validator_args = {"validation_rules": "SupportedOSDBCombinations"}
         with patch("src.module_utils.collector.CommandCollector.collect", return_value=""):
-            result = config_module.execute_check(sample_check)
+            result = config_module.execute_check(sap_support_checks["SAP-0002"])
 
         assert result.status == "FAILED"
         assert result.expected_value == "REDHAT, SUSE"
         assert result.details
+
+    @pytest.mark.parametrize(
+        "property_name,value",
+        [
+            ("hardware_type", "unsupported"),
+            ("storage_type", ["unsupported"]),
+            ("role", "unsupported"),
+            ("database_type", "unsupported"),
+        ],
+    )
+    def test_sap_0002_retains_non_os_applicability(
+        self,
+        config_module: ConfigurationCheckModule,
+        sap_support_checks: Dict[str, Check],
+        property_name: str,
+        value: str | list[str],
+    ) -> None:
+        """OS fallback does not bypass the remaining SAP-0002 applicability constraints.
+
+        :param config_module: Configuration-check executor.
+        :param sap_support_checks: Production SAP check definitions.
+        :param property_name: Non-OS applicability property to invalidate.
+        :param value: Value outside the supported applicability values.
+        """
+        config_module.set_context({**config_module.context, property_name: value})
+        with patch("src.module_utils.collector.CommandCollector.collect") as collect:
+            result = config_module.execute_check(sap_support_checks["SAP-0002"])
+
+        assert result.status == TestStatus.SKIPPED.value
+        assert result.details == "Check not applicable"
+        collect.assert_not_called()
 
     def test_sap_0001_empty_sku_does_not_use_guest_fallback(
         self, config_module, sap_support_checks
