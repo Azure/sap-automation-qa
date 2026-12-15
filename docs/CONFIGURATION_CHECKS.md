@@ -169,6 +169,18 @@ unresolved; exact mappings need to take priority over suffix matching.
   whitespace around zero, empty direct-disk stripe sizes, and invalid nonzero
   stripe sizes.
 
+## OS/DB support checks for custom images
+
+`SAP-0002` validates the OS family against the supported database and VM role.
+It normally uses the image publisher reported by Azure Instance Metadata Service (IMDS).
+For custom or Azure Compute Gallery images with an empty publisher, it uses the guest OS
+facts already gathered by Ansible instead. The report shows the resolved OS in Actual,
+the allowed OS families in Expected, and the fallback source in Details.
+
+Unsupported combinations still fail. Missing OS evidence or collection errors also fail;
+an empty publisher alone does not make the check inapplicable. This check validates
+OS-family compatibility, not OS-version support or certification of the custom image.
+
 ## SAP HANA Premium SSD v2 IOPS validation
 
 `DB-HANA-0042` and `DB-HANA-0044` validate the aggregate provisioned IOPS of all Azure Premium SSD v2 disks backing `/hana/data` and `/hana/log`. For the documented VM SKUs listed below, STAF uses the SKU-specific requirement. For other Premium SSD v2 VMs below 8 TiB, it selects the required minimum from the VM's physical memory.
