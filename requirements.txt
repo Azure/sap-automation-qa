@@ -72,9 +72,9 @@ azure-identity==1.25.3 \
     # via
     #   -r requirements.in
     #   azure-kusto-data
-azure-keyvault-secrets==4.11.0 \
-    --hash=sha256:ac14727b9159cca353173ec5a454d8d7b192a6f2f5e7eb540f9fbcf914fa0ca0 \
-    --hash=sha256:d8543b710423569bd00ada2a2533fe83d52d8e1fe026e1c47f41a3bc0fc73ef5
+azure-keyvault-secrets==4.11.3 \
+    --hash=sha256:193ba3cf9912ae776fb1ba40d147aa3cbfcf5cda5e0e2e35ef8fbe4c78db1217 \
+    --hash=sha256:c77cc80f33d07e1b8cbbda5e7b6b8a1da1471ca917796f9895603a0c2b5f9c2f
     # via -r requirements.in
 azure-kusto-data==6.0.3 \
     --hash=sha256:1337d346f12e234e3c5e5c6c7aff5054129629df085f6fe01aa555cdedf29f09 \
