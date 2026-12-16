@@ -594,11 +594,13 @@ class FileSystemCollector(Collector):
 
                 elif source.startswith("/dev/sd") or source.startswith("/dev/nvme"):
                     disk_name = source.split("/")[-1] if "/" in source else source
+                    mapped_disk_names = fs.get("azure_disk_names", [])
 
                     for disk_data in azure_disk_data:
-                        if disk_data.get("name") in fs.get("azure_disk_names", []) or disk_data.get(
-                            "name", ""
-                        ).endswith(disk_name):
+                        if disk_data.get("name") in mapped_disk_names or (
+                            not mapped_disk_names
+                            and disk_data.get("name", "").endswith(disk_name)
+                        ):
                             max_mbps = disk_data.get("mbps", 0)
                             max_iops = disk_data.get("iops", 0)
                             azure_disk_names = [disk_data.get("name", "")]

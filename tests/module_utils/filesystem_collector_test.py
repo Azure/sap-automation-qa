@@ -571,6 +571,34 @@ class TestGatherAllFilesystemInfo:
         assert result[0]["max_iops"] == 20000
         assert result[0]["disk_count"] == 1
 
+    def test_gather_all_filesystem_info_prefers_lun_mapped_direct_disk(
+        self, collector, mock_parent
+    ):
+        """Prefer the LUN-mapped Azure disk over an earlier suffix match."""
+        context = {
+            "lvm_fullreport": {"report": []},
+            "azure_disks_metadata": [
+                {"name": "other-sdc", "mbps": 100, "iops": 1000},
+                {"name": "hana-data", "mbps": 750, "iops": 20000},
+            ],
+            "anf_storage_metadata": [],
+            "afs_storage_metadata": [],
+        }
+        filesystems = [
+            {
+                "target": "/hana/data",
+                "source": "/dev/sdc",
+                "fstype": "xfs",
+                "azure_disk_names": ["hana-data"],
+            }
+        ]
+
+        result = collector.gather_all_filesystem_info(context, filesystems, {}, {})
+
+        assert result[0]["azure_disk_names"] == ["hana-data"]
+        assert result[0]["max_mbps"] == 750
+        assert result[0]["max_iops"] == 20000
+
     def test_gather_all_filesystem_info_error_cases(self, collector, mock_parent):
         context = {"lvm_fullreport": ""}
         result = collector.gather_all_filesystem_info(context, [], {}, {})
