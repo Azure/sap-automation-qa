@@ -16,9 +16,9 @@ ansible-compat==26.3.0 \
     --hash=sha256:15f0ea5ff6fcc5587b6b11a4a436fdeefd0fd4a46afe92d4e483c28370082ae0 \
     --hash=sha256:4fb48f324383033cf24df5ccb63bca4da766cb4ebbd4bc9dbad91b108f512a73
     # via ansible-lint
-ansible-core==2.16.19 \
-    --hash=sha256:5125f26412039ffb99a3a7723618535ab80e6ef38944aa2453997350388f4ef4 \
-    --hash=sha256:d7a32ba0f96f9c6582b7ff159a4a6f0e694662cfc4840497c88fed63bf58cd14
+ansible-core==2.16.20 \
+    --hash=sha256:2d52121c87e744cf8d01464bf1ed4a7f26c9e95f430633ea0ee9e033583ee4be \
+    --hash=sha256:7a6fcaba5fbc002013ddbd2053f35c5b1b03aa7fb9e9cec55b620dc61e560158
     # via
     #   -r requirements.in
     #   ansible-compat
@@ -1672,7 +1672,6 @@ typing-extensions==4.15.0 \
     #   azure-keyvault-secrets
     #   azure-mgmt-compute
     #   azure-mgmt-loganalytics
-    #   azure-mgmt-network
     #   azure-mgmt-recoveryservicesbackup
     #   azure-storage-blob
     #   azure-storage-queue
