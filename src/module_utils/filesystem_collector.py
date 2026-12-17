@@ -598,8 +598,7 @@ class FileSystemCollector(Collector):
 
                     for disk_data in azure_disk_data:
                         if disk_data.get("name") in mapped_disk_names or (
-                            not mapped_disk_names
-                            and disk_data.get("name", "").endswith(disk_name)
+                            not mapped_disk_names and disk_data.get("name", "").endswith(disk_name)
                         ):
                             max_mbps = disk_data.get("mbps", 0)
                             max_iops = disk_data.get("iops", 0)
