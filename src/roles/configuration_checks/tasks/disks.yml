@@ -89,7 +89,10 @@
 
     - name:                             Collect partition-to-parent device mapping
       ansible.builtin.shell:
-        cmd:                            "lsblk -nrpo NAME,PKNAME | awk 'NF == 2 { sub(\".*/\", \"\", $1); sub(\".*/\", \"\", $2); print $1 \":\" $2 }'"
+        executable:                     /bin/bash
+        cmd: |
+                                        set -o pipefail
+                                        lsblk -nrpo NAME,PKNAME | awk 'NF == 2 { sub(".*/", "", $1); sub(".*/", "", $2); print $1 ":" $2 }'
       register:                         device_parent_mapping_raw
       changed_when:                     false
       failed_when:                      false
