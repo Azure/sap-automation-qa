@@ -1002,11 +1002,16 @@ class FileSystemCollector(Collector):
                 for disk in imds_metadata
                 if disk.get("lun") is not None and disk.get("name")
             }
+            device_parent_map = context.get("device_parent_map", {})
             for filesystem in filesystems:
                 source = filesystem["source"]
                 if filesystem.get("vg") or not source.startswith(("/dev/sd", "/dev/nvme")):
                     continue
-                lun = device_lun_map.get(source.rsplit("/", 1)[-1])
+                device_name = source.rsplit("/", 1)[-1]
+                lun = device_lun_map.get(device_name)
+                if lun is None:
+                    parent_device = device_parent_map.get(device_name)
+                    lun = device_lun_map.get(parent_device)
                 disk_name = lun_to_disk_name.get(str(lun))
                 if disk_name:
                     filesystem["azure_disk_names"] = [disk_name]

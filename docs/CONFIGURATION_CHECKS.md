@@ -144,11 +144,12 @@ exception. A skip is not a pass and does not change the expected stripe size.
 ### Direct-disk correlation
 
 For non-LVM SCSI and NVMe device sources, the filesystem collector correlates
-the Linux device name to a LUN using `device_lun_map`, then resolves the LUN to
-an Azure disk name using instance metadata (IMDS). A successful mapping records
-the Azure disk name and a disk count of one. This enables HANA storage-type
-classification and disk-property collection even when Azure resource names do
-not resemble Linux device names.
+the Linux device name to a LUN using `device_lun_map`, resolving partition
+sources to their parent devices using collected block-device metadata first.
+It then resolves the LUN to an Azure disk name using instance metadata (IMDS).
+A successful mapping records the Azure disk name and a disk count of one. This
+enables HANA storage-type classification and disk-property collection even
+when Azure resource names do not resemble Linux device names.
 
 Without a matching device-to-LUN and IMDS entry, this mapping does not establish
 a single-disk count, so it does not enable the direct-disk stripe-check exception.
