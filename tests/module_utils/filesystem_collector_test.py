@@ -571,6 +571,34 @@ class TestGatherAllFilesystemInfo:
         assert result[0]["max_iops"] == 20000
         assert result[0]["disk_count"] == 1
 
+    def test_gather_all_filesystem_info_prefers_lun_mapped_direct_disk(
+        self, collector, mock_parent
+    ):
+        """Prefer the LUN-mapped Azure disk over an earlier suffix match."""
+        context = {
+            "lvm_fullreport": {"report": []},
+            "azure_disks_metadata": [
+                {"name": "other-sdc", "mbps": 100, "iops": 1000},
+                {"name": "hana-data", "mbps": 750, "iops": 20000},
+            ],
+            "anf_storage_metadata": [],
+            "afs_storage_metadata": [],
+        }
+        filesystems = [
+            {
+                "target": "/hana/data",
+                "source": "/dev/sdc",
+                "fstype": "xfs",
+                "azure_disk_names": ["hana-data"],
+            }
+        ]
+
+        result = collector.gather_all_filesystem_info(context, filesystems, {}, {})
+
+        assert result[0]["azure_disk_names"] == ["hana-data"]
+        assert result[0]["max_mbps"] == 750
+        assert result[0]["max_iops"] == 20000
+
     def test_gather_all_filesystem_info_error_cases(self, collector, mock_parent):
         context = {"lvm_fullreport": ""}
         result = collector.gather_all_filesystem_info(context, [], {}, {})
@@ -791,6 +819,66 @@ class TestGatherAnfVolumesInfo:
 
 class TestCollectMethod:
     """Test suite for the main collect method"""
+
+    @pytest.mark.parametrize("device", ["sdc", "nvme0n1"])
+    @pytest.mark.parametrize("mapped", [True, False])
+    def test_collect_direct_hana_disk(self, collector, device, mapped):
+        """Correlate direct disks by LUN, without assuming Azure names match devices."""
+        context = {
+            "lvm_fullreport": {"report": []},
+            "mount_info": f"/hana/data /dev/{device} xfs rw",
+            "df_info": (
+                "Filesystem 1K-blocks Used Available Use% Mounted\n"
+                f"/dev/{device} 524288000 52428800 471859200 10% /hana/data"
+            ),
+            "azure_disks_metadata": [
+                {"name": "s01db0-data", "sku": "Premium_LRS", "mbps": 500, "iops": 10000}
+            ],
+            "imds_disks_metadata": [{"lun": 0, "name": "s01db0-data"}],
+            "device_lun_map": {device: "0"} if mapped else {},
+        }
+
+        result = collector.collect(MockCheck(), context)
+
+        assert result["hana_data_storage_type"] == (["Premium_LRS"] if mapped else [])
+        assert result["storage_type"] == (["Premium_LRS"] if mapped else [])
+        assert result["filesystems"][0].get("disk_count", 0) == (1 if mapped else 0)
+        filesystem = result["formatted_filesystem_info"][0]
+        assert filesystem["disk_count"] == (1 if mapped else 0)
+        assert filesystem["max_iops"] == (10000 if mapped else 0)
+        assert filesystem["max_mbps"] == (500 if mapped else 0)
+
+    @pytest.mark.parametrize(
+        ("partition", "parent"),
+        [("sdc1", "sdc"), ("nvme0n1p1", "nvme0n1")],
+    )
+    @pytest.mark.parametrize("mapped", [True, False])
+    def test_collect_direct_hana_partition(self, collector, partition, parent, mapped):
+        """Resolve partition mounts through their parent device before LUN lookup."""
+        context = {
+            "lvm_fullreport": {"report": []},
+            "mount_info": f"/hana/data /dev/{partition} xfs rw",
+            "df_info": (
+                "Filesystem 1K-blocks Used Available Use% Mounted\n"
+                f"/dev/{partition} 524288000 52428800 471859200 10% /hana/data"
+            ),
+            "azure_disks_metadata": [
+                {"name": "s01db0-data", "sku": "Premium_LRS", "mbps": 500, "iops": 10000}
+            ],
+            "imds_disks_metadata": [{"lun": 0, "name": "s01db0-data"}],
+            "device_lun_map": {parent: "0"} if mapped else {},
+            "device_parent_map": {partition: parent},
+        }
+
+        result = collector.collect(MockCheck(), context)
+
+        assert result["hana_data_storage_type"] == (["Premium_LRS"] if mapped else [])
+        assert result["storage_type"] == (["Premium_LRS"] if mapped else [])
+        assert result["filesystems"][0].get("disk_count", 0) == (1 if mapped else 0)
+        filesystem = result["formatted_filesystem_info"][0]
+        assert filesystem["disk_count"] == (1 if mapped else 0)
+        assert filesystem["max_iops"] == (10000 if mapped else 0)
+        assert filesystem["max_mbps"] == (500 if mapped else 0)
 
     def test_collect_complete_success(self, collector, mock_parent):
         """Test complete collection workflow with all data types"""

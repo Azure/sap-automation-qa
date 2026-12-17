@@ -87,6 +87,33 @@
         device_lun_map:                 {}
       when:                             device_lun_mapping_raw is not defined or device_lun_mapping_raw.stdout_lines | length == 0
 
+    - name:                             Collect partition-to-parent device mapping
+      ansible.builtin.shell:
+        executable:                     /bin/bash
+        cmd: |
+                                        set -o pipefail
+                                        lsblk -nrpo NAME,PKNAME | awk 'NF == 2 { sub(".*/", "", $1); sub(".*/", "", $2); print $1 ":" $2 }'
+      register:                         device_parent_mapping_raw
+      changed_when:                     false
+      failed_when:                      false
+
+    - name:                             Parse partition-to-parent device mapping
+      ansible.builtin.set_fact:
+        device_parent_map: >-
+                                        {{
+                                          dict(device_parent_mapping_raw.stdout_lines
+                                          | map('split', ':')
+                                          | map('list'))
+                                        }}
+      when:
+                                        - device_parent_mapping_raw is defined
+                                        - device_parent_mapping_raw.stdout_lines | length > 0
+
+    - name:                             Set empty device_parent_map if no mapping found
+      ansible.builtin.set_fact:
+        device_parent_map:              {}
+      when:                             device_parent_mapping_raw is not defined or device_parent_mapping_raw.stdout_lines | length == 0
+
     - name:                             Debug device-to-lun mapping
       ansible.builtin.debug:
         var:                            device_lun_map
